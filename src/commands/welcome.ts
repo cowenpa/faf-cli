@@ -9,6 +9,15 @@ import { fileExists } from '../utils/file-utils';
 import * as path from 'path';
 import { promises as fs } from 'fs';
 
+function getFafConfigPath(): string {
+  if (process.env.FAF_CONFIG_PATH) {
+    return process.env.FAF_CONFIG_PATH;
+  }
+  const homeDir = require('os').homedir();
+  const configDir = process.env.FAF_CONFIG_DIR || homeDir;
+  return path.join(configDir, '.faf-cli-config');
+}
+
 export async function welcomeCommand(): Promise<void> {
   console.log();
   console.log(FAF_COLORS.fafCyan('━'.repeat(50)));
@@ -54,15 +63,18 @@ export async function welcomeCommand(): Promise<void> {
   console.log();
 
   // Check if this is truly first time (no .faf in home config)
-  const homeDir = require('os').homedir();
-  const fafConfigPath = path.join(homeDir, '.faf-cli-config');
+  const fafConfigPath = getFafConfigPath();
 
   if (!await fileExists(fafConfigPath)) {
     // Mark as welcomed
-    await fs.writeFile(fafConfigPath, JSON.stringify({
-      welcomed: true,
-      firstRun: new Date().toISOString()
-    }, null, 2));
+    try {
+      await fs.writeFile(fafConfigPath, JSON.stringify({
+        welcomed: true,
+        firstRun: new Date().toISOString()
+      }, null, 2));
+    } catch {
+      // Non-critical: welcome message should not fail if config can't be written
+    }
 
     console.log(FAF_COLORS.fafGreen(`${FAF_ICONS.party} You're all set! Let's build something amazing.`));
   } else {
@@ -78,8 +90,7 @@ export async function welcomeCommand(): Promise<void> {
  * Check if user needs welcome message
  */
 export async function shouldShowWelcome(): Promise<boolean> {
-  const homeDir = require('os').homedir();
-  const fafConfigPath = path.join(homeDir, '.faf-cli-config');
+  const fafConfigPath = getFafConfigPath();
 
   // Show welcome if no config exists
   if (!await fileExists(fafConfigPath)) {

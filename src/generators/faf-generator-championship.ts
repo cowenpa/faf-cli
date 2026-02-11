@@ -6,9 +6,6 @@
 import { promises as fs } from "fs";
 import path from "path";
 import {
-  findPackageJson,
-  findPyprojectToml,
-  findRequirementsTxt,
   findTsConfig,
   analyzeTsConfig,
   TypeScriptContext,
@@ -20,6 +17,7 @@ import { detectClaudeCode, type ClaudeCodeResult } from "../framework-detector";
 import { FrameworkDetector, type DetectionResult } from "../framework-detector";
 import { LocalProjectScanner, type LocalScanResult } from "../engines/local-project-scanner";
 import { analyzeReadmeWithAI, type AIReadmeResult } from "../engines/ai-readme-analyzer";
+import { TYPE_DEFINITIONS } from "../compiler/faf-compiler";
 
 // ============================================================================
 // TYPE-AWARE SCORING - Maps slots to categories, uses TYPE_DEFINITIONS
@@ -58,73 +56,31 @@ const SLOT_CATEGORY_MAP: Record<string, string> = {
   'how': 'human',
 };
 
-/**
- * Maps project types to their applicable slot categories.
- * Mirrors the compiler's TYPE_DEFINITIONS for consistency.
- */
-const TYPE_APPLICABLE_CATEGORIES: Record<string, string[]> = {
-  // Tool Type (simple scripts - project + core universal + human)
-  // No hosting, cicd, build_tool, linter needed for standalone scripts
-  'tool': ['project', 'universal_core', 'human'],
-  // CLI/Tool Types (project + full universal + human)
-  'cli': ['project', 'universal_core', 'universal_infra', 'human'],
-  'cli-tool': ['project', 'universal_core', 'universal_infra', 'human'],
-  'cli-ts': ['project', 'universal_core', 'universal_infra', 'human'],
-  'cli-js': ['project', 'universal_core', 'universal_infra', 'human'],
-  // Library/Package Types (project + full universal + human)
-  'library': ['project', 'universal_core', 'universal_infra', 'human'],
-  'npm-package': ['project', 'universal_core', 'universal_infra', 'human'],
-  'pip-package': ['project', 'universal_core', 'universal_infra', 'human'],
-  'crate': ['project', 'universal_core', 'universal_infra', 'human'],
-  'typescript': ['project', 'universal_core', 'universal_infra', 'human'],
-  // AI/ML Types (project + backend + core universal + human)
-  'data-science': ['project', 'backend', 'universal_core', 'human'],
-  'ml-model': ['project', 'backend', 'universal_core', 'human'],
-  'mcp-server': ['project', 'backend', 'universal_core', 'human'],
-  // Backend/API Types (project + backend + full universal + human)
-  'backend-api': ['project', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'node-api': ['project', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'node-api-ts': ['project', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'python-api': ['project', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'python-app': ['project', 'backend', 'universal_core', 'human'],
-  'python-generic': ['project', 'backend', 'universal_core', 'human'],
-  'go-api': ['project', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'rust-api': ['project', 'backend', 'universal_core', 'universal_infra', 'human'],
-  // Frontend Types (project + frontend + full universal + human)
-  'frontend': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'react': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'react-ts': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'vue': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'vue-ts': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'svelte': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'svelte-ts': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'angular': ['project', 'frontend', 'universal_core', 'universal_infra', 'human'],
-  'static-html': ['project', 'frontend', 'universal_core', 'human'],
-  // Fullstack Types (all categories)
-  'fullstack': ['project', 'frontend', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'fullstack-ts': ['project', 'frontend', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'nextjs': ['project', 'frontend', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'django': ['project', 'frontend', 'backend', 'universal_core', 'universal_infra', 'human'],
-  'rails': ['project', 'frontend', 'backend', 'universal_core', 'universal_infra', 'human'],
-  // Mobile Types (project + frontend + core universal + human)
-  'mobile': ['project', 'frontend', 'universal_core', 'human'],
-  'react-native': ['project', 'frontend', 'universal_core', 'human'],
-  'flutter': ['project', 'frontend', 'universal_core', 'human'],
-  'ios': ['project', 'frontend', 'universal_core', 'human'],
-  'android': ['project', 'frontend', 'universal_core', 'human'],
-  // Desktop Types (project + frontend + core universal + human)
-  'desktop': ['project', 'frontend', 'universal_core', 'human'],
-  'electron': ['project', 'frontend', 'universal_core', 'human'],
-  'tauri': ['project', 'frontend', 'universal_core', 'human'],
-  // DevOps/Infra Types (project + human)
-  'terraform': ['project', 'human'],
-  'kubernetes': ['project', 'human'],
-  'docker': ['project', 'human'],
-  'infrastructure': ['project', 'human'],
-  // Documentation Types (project + human)
-  'documentation': ['project', 'human'],
-  'cookbook': ['project', 'human'],
-};
+type SlotKey =
+  | 'project_name' | 'project_goal' | 'main_language' | 'framework'
+  | 'backend' | 'server' | 'api_type' | 'database' | 'package_manager'
+  | 'test_framework' | 'hosting' | 'cicd' | 'build_tool' | 'linter'
+  | 'who' | 'what' | 'why' | 'where' | 'when' | 'how'
+  | 'frontend' | 'css_framework' | 'ui_library' | 'state_management' | 'connection'
+  | 'runtime' | 'license' | 'cli_framework' | '_ai_project_type';
+
+type ContextSlots = Partial<Record<SlotKey, string>>;
+
+function resolveCompilerType(projectType: string | undefined): string | null {
+  if (!projectType) return null;
+  if (TYPE_DEFINITIONS[projectType]) return projectType;
+  for (const [type, def] of Object.entries(TYPE_DEFINITIONS)) {
+    if (def.aliases?.includes(projectType)) {
+      return type;
+    }
+  }
+  return null;
+}
+
+function compilerCategoryToGeneratorCategories(compilerCat: string): string[] {
+  if (compilerCat === 'universal') return ['universal_core', 'universal_infra'];
+  return [compilerCat];
+}
 
 /**
  * Maps AI-suggested project types to FAF TYPE_DEFINITION keys
@@ -150,7 +106,7 @@ const AI_TYPE_TO_FAF_TYPE: Record<string, string> = {
  * Distinguishes 'tool' (simple scripts, no build/deploy infra) from 'cli' (proper CLI with
  * framework, packaging, CI/CD expectations).
  */
-function inferProjectType(
+export function inferProjectType(
   scanResult: LocalScanResult,
   aiProjectType: string | undefined,
   frameworkResult: DetectionResult | null,
@@ -159,15 +115,18 @@ function inferProjectType(
   // Priority 1: AI-suggested type (most semantically accurate)
   if (aiProjectType) {
     const mapped = AI_TYPE_TO_FAF_TYPE[aiProjectType];
-    if (mapped && TYPE_APPLICABLE_CATEGORIES[mapped]) return mapped;
+    const resolvedMapped = resolveCompilerType(mapped);
+    if (resolvedMapped) return resolvedMapped;
     // Try direct match
-    if (TYPE_APPLICABLE_CATEGORIES[aiProjectType]) return aiProjectType;
+    const resolvedAi = resolveCompilerType(aiProjectType);
+    if (resolvedAi) return resolvedAi;
   }
 
   // Priority 2: Framework detector result
   if (frameworkResult?.framework) {
     const fw = frameworkResult.framework.toLowerCase().replace(/\s+/g, '-');
-    if (TYPE_APPLICABLE_CATEGORIES[fw]) return fw;
+    const resolvedFramework = resolveCompilerType(fw);
+    if (resolvedFramework) return resolvedFramework;
   }
 
   // Priority 3: Language-based inference (fixes python-generic for C++ projects)
@@ -194,9 +153,8 @@ function inferProjectType(
   }
 
   // Priority 5: Original type (if valid and not a misclassification)
-  if (originalType && TYPE_APPLICABLE_CATEGORIES[originalType]) {
-    return originalType;
-  }
+  const resolvedOriginal = resolveCompilerType(originalType);
+  if (resolvedOriginal) return resolvedOriginal;
 
   // Default: fullstack (all slots applicable - no N/A benefit)
   return 'fullstack';
@@ -206,12 +164,28 @@ function inferProjectType(
  * Get applicable slots for a project type.
  * Returns the list of slot names that should be scored.
  */
-function getApplicableSlots(projectType: string): string[] {
-  const categories = TYPE_APPLICABLE_CATEGORIES[projectType]
-    || ['project', 'frontend', 'backend', 'universal_core', 'universal_infra', 'human']; // Default: all
+export function getApplicableSlots(projectType: string): string[] {
+  if (projectType === 'tool') {
+    const toolCategories = new Set<string>(['project', 'universal_core', 'human']);
+    const allSlots = Object.keys(SLOT_CATEGORY_MAP);
+    return allSlots.filter(slot => toolCategories.has(SLOT_CATEGORY_MAP[slot]));
+  }
+
+  const resolvedType = resolveCompilerType(projectType);
+  const typeDef = resolvedType ? TYPE_DEFINITIONS[resolvedType] : undefined;
+  const compilerCategories = typeDef
+    ? typeDef.categories
+    : ['project', 'frontend', 'backend', 'universal', 'human']; // Default: all
+
+  const categories = new Set<string>();
+  for (const category of compilerCategories) {
+    for (const mapped of compilerCategoryToGeneratorCategories(category)) {
+      categories.add(mapped);
+    }
+  }
 
   const allSlots = Object.keys(SLOT_CATEGORY_MAP);
-  return allSlots.filter(slot => categories.includes(SLOT_CATEGORY_MAP[slot]));
+  return allSlots.filter(slot => categories.has(SLOT_CATEGORY_MAP[slot]));
 }
 
 export interface GenerateOptions {
@@ -231,6 +205,16 @@ export async function generateFafFromProject(
   options: GenerateOptions,
 ): Promise<string> {
   const { projectType, projectRoot } = options;
+
+  async function findProjectFile(fileName: string): Promise<string | null> {
+    const filePath = path.join(projectRoot, fileName);
+    try {
+      await fs.access(filePath);
+      return filePath;
+    } catch {
+      return null;
+    }
+  }
 
   // Validate projectRoot
   if (!projectRoot || typeof projectRoot !== 'string') {
@@ -253,7 +237,7 @@ export async function generateFafFromProject(
 
   // Read README.md if available (HUMAN CONTEXT SOURCE)
   // Now uses the scanner's structured README parsing instead of broken regex
-  const readmeData: any = {};
+  const readmeData: { projectName?: string; description?: string; targetUser?: string } = {};
   if (scanResult.readme.exists) {
     readmeData.projectName = scanResult.readme.name;
     readmeData.description = scanResult.readme.description;
@@ -261,7 +245,7 @@ export async function generateFafFromProject(
   }
 
   // Read package.json if available (JavaScript projects)
-  const packageJsonPath = await findPackageJson(projectRoot);
+  const packageJsonPath = await findProjectFile("package.json");
   let packageData: any = {};
 
   if (packageJsonPath) {
@@ -274,8 +258,8 @@ export async function generateFafFromProject(
   }
 
   // Read pyproject.toml if available (Python projects)
-  const pyprojectPath = await findPyprojectToml(projectRoot);
-  const pyprojectData: any = {};
+  const pyprojectPath = await findProjectFile("pyproject.toml");
+  const pyprojectData: { packageManager?: string; name?: string; description?: string } = {};
 
   if (pyprojectPath) {
     try {
@@ -298,7 +282,7 @@ export async function generateFafFromProject(
   }
 
   // Read requirements.txt if available (Python projects)
-  const requirementsPath = await findRequirementsTxt(projectRoot);
+  const requirementsPath = await findProjectFile("requirements.txt");
   const requirementsData: any = {};
 
   if (requirementsPath) {
@@ -369,10 +353,9 @@ export async function generateFafFromProject(
 
   // START ENHANCED SCORING - Championship grade with FAB-FORMATS!
   // HONEST SCORING: 0% is a valid score - no base points for merely existing!
-  let enhancedScore = 0;
 
   // Map all discovered slots (21-slot system)
-  const contextSlotsFilled: Record<string, any> = {};
+  const contextSlotsFilled: ContextSlots = {};
 
   // IF: Quick mode data takes priority (user explicitly provided it)
   if (options.projectGoal) {
@@ -415,7 +398,7 @@ export async function generateFafFromProject(
   let aiResult: AIReadmeResult | null = null;
   if (scanResult.readme.exists) {
     try {
-      const readmePath = path.join(projectRoot, 'README.md');
+      const readmePath = scanResult.readme.path || path.join(projectRoot, 'README.md');
       const readmeContent = await fs.readFile(readmePath, 'utf-8');
       const projectName = scanResult.readme.name || path.basename(projectRoot);
       aiResult = await analyzeReadmeWithAI(
@@ -611,7 +594,7 @@ export async function generateFafFromProject(
 
   // 🦀 RUST CLI DETECTION: Check Cargo.toml for [bin] section
   let isRustCLI = false;
-  const cargoTomlData: any = {};
+  const cargoTomlData: { name?: string; description?: string } = {};
   const cargoTomlPath = path.join(projectRoot, 'Cargo.toml');
   try {
     const cargoContent = await fs.readFile(cargoTomlPath, 'utf-8');
@@ -765,47 +748,33 @@ export async function generateFafFromProject(
   // Get applicable slots for this project type
   const applicableSlots = getApplicableSlots(inferredType);
 
-  const technicalSlots = [
+  const technicalSlots: SlotKey[] = [
     'project_name', 'project_goal', 'main_language', 'framework',
     'backend', 'server', 'api_type', 'database', 'hosting',
     'cicd', 'build_tool', 'package_manager', 'test_framework', 'linter'
   ];
-  const humanSlots = ['who', 'what', 'why', 'where', 'when', 'how'];
+  const humanSlots: SlotKey[] = ['who', 'what', 'why', 'where', 'when', 'how'];
 
   let technicalFilled = 0;
   let humanFilled = 0;
   let applicableTechCount = 0;
   let applicableHumanCount = 0;
 
-  // First pass: count applicable slots
+  // First pass: count applicable slots and filled slots
   technicalSlots.forEach(slot => {
     if (applicableSlots.includes(slot)) {
       applicableTechCount++;
+      if (contextSlotsFilled[slot]) {
+        technicalFilled++;
+      }
     }
   });
   humanSlots.forEach(slot => {
     if (applicableSlots.includes(slot)) {
       applicableHumanCount++;
-    }
-  });
-
-  // Scale slot points so max from applicable slots ≈ 86 (same as 21-slot max: 14*4 + 6*5)
-  const maxSlotPoints = 86;
-  const applicableMaxRaw = applicableTechCount * 4 + applicableHumanCount * 5;
-  const slotScale = applicableMaxRaw > 0 ? maxSlotPoints / applicableMaxRaw : 1;
-
-  // Second pass: score filled slots with scaled points
-  technicalSlots.forEach(slot => {
-    if (applicableSlots.includes(slot) && contextSlotsFilled[slot]) {
-      technicalFilled++;
-      enhancedScore += 4 * slotScale;
-    }
-  });
-
-  humanSlots.forEach(slot => {
-    if (applicableSlots.includes(slot) && contextSlotsFilled[slot]) {
-      humanFilled++;
-      enhancedScore += 5 * slotScale;
+      if (contextSlotsFilled[slot]) {
+        humanFilled++;
+      }
     }
   });
 
@@ -813,45 +782,64 @@ export async function generateFafFromProject(
   const totalFilled = technicalFilled + humanFilled;
   const naSlotCount = 20 - totalApplicable; // How many slots were N/A
 
-  // Quality bonuses from FAB-FORMATS
+  const isEmptyProject = scanResult.totalFiles === 0 && !scanResult.readme.exists;
+
+  // Slot-based score (0-80 points)
+  let slotScore = totalApplicable > 0
+    ? (totalFilled / totalApplicable) * 80
+    : 0;
+
+  // Bonus score (0-20 points max)
+  let bonusScore = 0;
+
+  // Quality bonuses from FAB-FORMATS (max +8)
   if (fabAnalysis.qualityMetrics) {
     const grade = fabAnalysis.qualityMetrics.highestGrade;
     if (grade === 'EXCEPTIONAL') {
-      enhancedScore += 20;
+      bonusScore += 8;
     } else if (grade === 'PROFESSIONAL') {
-      enhancedScore += 15;
+      bonusScore += 6;
     } else if (grade === 'GOOD') {
-      enhancedScore += 10;
+      bonusScore += 4;
     } else if (grade === 'BASIC') {
-      enhancedScore += 5;
+      bonusScore += 2;
+    } else {
+      bonusScore += 1;
     }
   }
 
-  // Intelligence depth bonus
-  if (fabAnalysis.qualityMetrics.intelligenceDepth > 80) {
-    enhancedScore += 15;
-  } else if (fabAnalysis.qualityMetrics.intelligenceDepth > 60) {
-    enhancedScore += 10;
-  } else if (fabAnalysis.qualityMetrics.intelligenceDepth > 40) {
-    enhancedScore += 5;
+  // Intelligence depth bonus (max +7)
+  if (aiResult) {
+    bonusScore += 4;
+  }
+  if (scanResult.readme.exists) {
+    bonusScore += 2;
+  }
+  if (scanResult.totalFiles > 0) {
+    bonusScore += 1;
   }
 
-  // TypeScript bonus
+  // TypeScript bonus (max +5)
   if (tsContext) {
-    enhancedScore += 5;
-    if ((tsContext as any).strictMode) {
-      enhancedScore += 5;
+    bonusScore += 3;
+    if (tsContext.strict) {
+      bonusScore += 2;
     }
+  }
+
+  if (totalFilled === 0) {
+    bonusScore = 0;
+  }
+
+  bonusScore = Math.min(bonusScore, 20);
+
+  if (isEmptyProject) {
+    slotScore = 0;
+    bonusScore = 0;
   }
 
   // Cap at 99% (100% requires human verification)
-  const fafScore = Math.min(Math.round(enhancedScore), 99);
-
-  // Build confidence level
-  let _confidence = 'LOW';
-  if (fafScore >= 85) {_confidence = 'HIGH';}
-  else if (fafScore >= 70) {_confidence = 'GOOD';}
-  else if (fafScore >= 50) {_confidence = 'MODERATE';}
+  const fafScore = Math.min(Math.round(slotScore + bonusScore), 99);
 
   // Build quality indicators
   const qualityIndicators = [];
@@ -867,20 +855,9 @@ export async function generateFafFromProject(
   if (humanFilled >= 3) {
     qualityIndicators.push('Strong human context');
   }
-  if ((tsContext as any)?.strictMode) {
+  if (tsContext?.strict) {
     qualityIndicators.push('TypeScript strict mode');
   }
-
-  // Extract the stack for display
-  // HONEST SCORING: No fake defaults - 0% is a valid score!
-  const _stack = {
-    frontend: contextSlotsFilled['framework'] || (packageData.dependencies?.react ? 'React' : undefined),
-    backend: contextSlotsFilled['backend'],
-    database: contextSlotsFilled['database'],
-    build: contextSlotsFilled['build_tool'],
-    package_manager: contextSlotsFilled['package_manager'] || undefined,
-    hosting: contextSlotsFilled['hosting'],
-  };
 
   // Build the data structure for generateFafContent
   // HONEST SCORING: No fake defaults - 0% is a valid score!
@@ -901,6 +878,7 @@ export async function generateFafFromProject(
     buildTool: contextSlotsFilled['build_tool'] || undefined,
     packageManager: contextSlotsFilled['package_manager'] || undefined,
     cicd: contextSlotsFilled['cicd'] || undefined,
+    license: scanResult.licenseName,
     fafScore,
     slotBasedPercentage: totalApplicable > 0
       ? Math.round((totalFilled / totalApplicable) * 100)
@@ -947,38 +925,4 @@ export async function generateFafFromProject(
   const content = generateFafContent(fafData);
 
   return content;
-}
-
-/**
- * Extract context from README.md
- */
-function extractReadmeContext(content: string): any {
-  const context: any = {};
-
-  // Extract project name from title
-  const titleMatch = content.match(/^#\s+(.+)$/m);
-  if (titleMatch) {
-    context.projectName = titleMatch[1].trim();
-  }
-
-  // Extract description from first paragraph or description section
-  const descMatch = content.match(/^#+\s+(?:description|about|overview|introduction)\s*\n+(.+?)(?:\n#|\n\n#|$)/ims);
-  if (descMatch) {
-    context.description = descMatch[1].trim().substring(0, 200);
-  } else {
-    // Try to get first paragraph after title
-    const firstParaMatch = content.match(/^#\s+.+\n+(.+?)(?:\n#|\n\n#|$)/ms);
-    if (firstParaMatch) {
-      context.description = firstParaMatch[1].trim().substring(0, 200);
-    }
-  }
-
-  // Look for target users
-  if (content.match(/##\s+(?:for\s+)?(?:developers|engineers|teams)/i)) {
-    context.targetUser = 'Developers';
-  } else if (content.match(/##\s+(?:for\s+)?(?:users|customers|clients)/i)) {
-    context.targetUser = 'End users';
-  }
-
-  return context;
 }

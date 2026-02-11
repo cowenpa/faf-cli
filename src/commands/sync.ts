@@ -7,7 +7,7 @@ import { chalk } from "../fix-once/colors";
 import { promises as fs } from "fs";
 import { parse as parseYAML } from '../fix-once/yaml';
 import path from "path";
-import { findFafFile, findPackageJson } from "../utils/file-utils";
+import { findFafFile } from "../utils/file-utils";
 import { FAF_COLORS } from "../utils/championship-style";
 import { FafDNAManager } from "../engines/faf-dna";
 
@@ -84,7 +84,7 @@ export async function syncFafFile(file?: string, options: SyncOptions = {}) {
     }
 
     // Detect changes
-    const changes = await detectProjectChanges(fafData);
+    const changes = await detectProjectChanges(fafData, fafPath);
 
     if (changes.length === 0) {
       console.log(chalk.green("☑️ .faf file is up to date"));
@@ -153,13 +153,15 @@ interface ProjectChange {
   confidence: "high" | "medium" | "low";
 }
 
-async function detectProjectChanges(fafData: any): Promise<ProjectChange[]> {
+async function detectProjectChanges(fafData: any, fafPath: string): Promise<ProjectChange[]> {
   const changes: ProjectChange[] = [];
 
   try {
     // Check package.json changes
-    const packageJsonPath = await findPackageJson();
-    if (packageJsonPath) {
+    const projectRoot = path.dirname(fafPath);
+    const packageJsonPath = path.join(projectRoot, "package.json");
+    try {
+      await fs.access(packageJsonPath);
       const packageContent = await fs.readFile(packageJsonPath, "utf-8");
       const packageData = JSON.parse(packageContent);
 
@@ -346,6 +348,8 @@ async function detectProjectChanges(fafData: any): Promise<ProjectChange[]> {
         });
       }
 
+    } catch {
+      // No local package.json in this project root; skip package-based sync updates.
     }
 
 

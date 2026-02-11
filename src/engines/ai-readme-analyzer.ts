@@ -24,6 +24,28 @@ export interface AIReadmeResult {
   source: 'anthropic' | 'openrouter' | 'local';
 }
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const TOTAL_OPENROUTER_TIMEOUT_MS = 30_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      const error = new Error('Request timed out');
+      error.name = 'AbortError';
+      reject(error);
+    }, ms);
+    promise
+      .then(value => {
+        clearTimeout(timeoutId);
+        resolve(value);
+      })
+      .catch(error => {
+        clearTimeout(timeoutId);
+        reject(error);
+      });
+  });
+}
+
 /**
  * Detect which API key is available
  */
@@ -59,13 +81,7 @@ export async function analyzeReadmeWithAI(
   // Truncate README to ~4000 chars to keep costs minimal
   const truncatedReadme = readmeContent.substring(0, 4000);
 
-  const prompt = `Analyze this README and extract structured information. Return ONLY valid JSON, no markdown.
-
-PROJECT NAME: ${projectName}
-DETECTED LANGUAGES: ${languages.join(', ') || 'Unknown'}
-
-README CONTENT:
-${truncatedReadme}
+  const systemPrompt = `Analyze this README and extract structured information. Return ONLY valid JSON, no markdown.
 
 Return this exact JSON structure (use null for fields you can't determine):
 {
@@ -80,11 +96,17 @@ Return this exact JSON structure (use null for fields you can't determine):
   "projectType": "One of: cli, library, web-app, api, mobile-app, desktop-app, framework, tool, plugin, data-science, devops, or null"
 }`;
 
+  const userPrompt = `PROJECT NAME: ${projectName}
+DETECTED LANGUAGES: ${languages.join(', ') || 'Unknown'}
+
+README CONTENT:
+${truncatedReadme}`;
+
   try {
     if (provider === 'anthropic') {
-      return await callAnthropic(apiKey, prompt);
+      return await callAnthropic(apiKey, systemPrompt, userPrompt);
     } else {
-      return await callOpenRouter(apiKey, prompt);
+      return await callOpenRouter(apiKey, systemPrompt, userPrompt);
     }
   } catch (error) {
     // Silently fail - AI analysis is optional
@@ -95,15 +117,23 @@ Return this exact JSON structure (use null for fields you can't determine):
 /**
  * Call Anthropic Claude Haiku
  */
-async function callAnthropic(apiKey: string, prompt: string): Promise<AIReadmeResult | null> {
+async function callAnthropic(
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<AIReadmeResult | null> {
   const Anthropic = (await import('@anthropic-ai/sdk')).default;
   const client = new Anthropic({ apiKey });
 
-  const response = await client.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 500,
-    messages: [{ role: 'user', content: prompt }],
-  });
+  const response = await withTimeout(
+    client.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 500,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userPrompt }],
+    }),
+    REQUEST_TIMEOUT_MS
+  );
 
   const text = response.content[0].type === 'text' ? response.content[0].text : '';
   return parseAIResponse(text, 'anthropic');
@@ -123,23 +153,43 @@ const OPENROUTER_FREE_MODELS = [
   'openrouter/free',                           // Auto-router as last resort
 ];
 
-async function callOpenRouter(apiKey: string, prompt: string): Promise<AIReadmeResult | null> {
+async function callOpenRouter(
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<AIReadmeResult | null> {
+  const startTime = Date.now();
   for (const model of OPENROUTER_FREE_MODELS) {
+    if (Date.now() - startTime > TOTAL_OPENROUTER_TIMEOUT_MS) {
+      break;
+    }
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://faf.one',
-          'X-Title': 'FAF CLI',
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: prompt }],
-          max_tokens: 500,
-        }),
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+      let response: Response;
+      try {
+        response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://faf.one',
+            'X-Title': 'FAF CLI',
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+            max_tokens: 500,
+          }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) continue; // Try next model
 
@@ -149,7 +199,10 @@ async function callOpenRouter(apiKey: string, prompt: string): Promise<AIReadmeR
 
       const result = parseAIResponse(text, 'openrouter');
       if (result) return result; // Success!
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        continue; // Timeout - try next model
+      }
       continue; // Try next model
     }
   }
@@ -159,7 +212,7 @@ async function callOpenRouter(apiKey: string, prompt: string): Promise<AIReadmeR
 /**
  * Parse the AI response JSON
  */
-function parseAIResponse(text: string, source: 'anthropic' | 'openrouter'): AIReadmeResult | null {
+export function parseAIResponse(text: string, source: 'anthropic' | 'openrouter'): AIReadmeResult | null {
   try {
     // Extract JSON from response (handle markdown code blocks)
     let jsonStr = text.trim();

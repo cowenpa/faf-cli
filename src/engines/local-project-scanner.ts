@@ -17,6 +17,9 @@ import path from "path";
 // LANGUAGE DETECTION - File extension to language mapping
 // ============================================================================
 
+const MAX_FILES = 50_000;
+const MAX_DEPTH = 20;
+
 const EXTENSION_TO_LANGUAGE: Record<string, string> = {
   // C/C++ family
   '.c': 'C', '.h': 'C', '.cpp': 'C++', '.cc': 'C++', '.cxx': 'C++',
@@ -102,15 +105,24 @@ const FILENAME_TO_LANGUAGE: Record<string, string> = {
   'Taskfile.yml': 'YAML',
 };
 
-// Directories to always skip during scanning
-const SKIP_DIRS = new Set([
+const BASE_SKIP_DIRS = new Set([
   'node_modules', '.git', '.svn', '.hg', 'dist', 'build', 'out',
   '.next', '.nuxt', '__pycache__', '.pytest_cache', '.mypy_cache',
-  'venv', '.venv', 'env', '.env', 'vendor', 'target', '.cargo',
-  'coverage', '.idea', '.vscode', 'tmp', 'temp', 'logs',
-  '.cache', '.parcel-cache', '.turbo', '.output',
+  'venv', '.venv', 'env', '.env', 'coverage', '.idea', '.vscode',
+  'tmp', 'temp', 'logs', '.cache', '.parcel-cache', '.turbo', '.output',
+  'target', '.cargo', 'zig-cache', 'zig-out',
   'bower_components', 'jspm_packages',
-  'zig-cache', 'zig-out',
+]);
+
+// Directories to always skip during scanning
+const SKIP_DIRS = new Set([
+  ...BASE_SKIP_DIRS,
+  'vendor',
+]);
+
+const SKIP_STRUCTURE_DIRS = new Set([
+  ...BASE_SKIP_DIRS,
+  '__MACOSX',
 ]);
 
 // Files to skip (binary, generated, etc.)
@@ -122,7 +134,7 @@ const SKIP_EXTENSIONS = new Set([
   '.pdf', '.doc', '.docx', '.xls', '.xlsx',
   '.exe', '.dll', '.so', '.dylib', '.o', '.obj', '.a',
   '.lock', '.lockb',
-  '.map', '.min.js', '.min.css',
+  '.map',
   '.pyc', '.pyo', '.class',
   '.db', '.sqlite', '.sqlite3',
 ]);
@@ -146,6 +158,7 @@ export interface LanguageBreakdown {
 
 export interface ReadmeContext {
   exists: boolean;
+  path?: string;
   name?: string;
   description?: string;
   sections: Record<string, string>;  // section heading -> content
@@ -265,6 +278,9 @@ export class LocalProjectScanner {
       const ext = path.extname(filePath).toLowerCase();
       const basename = path.basename(filePath);
 
+      // Skip minified assets (.min.js, .min.css, etc.)
+      if (basename.includes('.min.')) return;
+
       // Skip binary/generated files
       if (SKIP_EXTENSIONS.has(ext)) return;
 
@@ -282,6 +298,13 @@ export class LocalProjectScanner {
       languageBytes[language].bytes += size;
       languageBytes[language].files++;
     });
+
+    // Attribute .h files to C++ if C++ source exists
+    if (languageBytes['C++'] && languageBytes['C']) {
+      languageBytes['C++'].bytes += languageBytes['C'].bytes;
+      languageBytes['C++'].files += languageBytes['C'].files;
+      delete languageBytes['C'];
+    }
 
     // Calculate percentages (excluding config-only languages from display)
     const codeTotalBytes = Object.entries(languageBytes)
@@ -313,8 +336,13 @@ export class LocalProjectScanner {
    */
   private async walkDirectory(
     dirPath: string,
-    callback: (filePath: string, stats: { size: number }) => void
+    callback: (filePath: string, stats: { size: number }) => void,
+    depth: number = 0,
+    fileCount: { count: number } = { count: 0 }
   ): Promise<void> {
+    if (depth > MAX_DEPTH) return;
+    if (fileCount.count >= MAX_FILES) return;
+
     let entries;
     try {
       entries = await fs.readdir(dirPath, { withFileTypes: true });
@@ -323,16 +351,25 @@ export class LocalProjectScanner {
     }
 
     for (const entry of entries) {
+      if (fileCount.count >= MAX_FILES) {
+        return;
+      }
+
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+
       const fullPath = path.join(dirPath, entry.name);
 
       if (entry.isDirectory()) {
         if (SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) {
           continue;
         }
-        await this.walkDirectory(fullPath, callback);
+        await this.walkDirectory(fullPath, callback, depth + 1, fileCount);
       } else if (entry.isFile()) {
         try {
           const stats = await fs.stat(fullPath);
+          fileCount.count++;
           callback(fullPath, { size: stats.size });
         } catch {
           // Skip files we can't stat
@@ -360,6 +397,7 @@ export class LocalProjectScanner {
 
     const result: ReadmeContext = {
       exists: true,
+      path: readmePath,
       sections: {},
     };
 
@@ -683,18 +721,6 @@ export class LocalProjectScanner {
   // ============================================================================
 
   private async scanTopLevelStructure(): Promise<{ path: string; type: 'file' | 'dir'; size: number }[]> {
-    // Directories to skip in structure output (generated/cache/junk)
-    const SKIP_STRUCTURE_DIRS = new Set([
-      '__pycache__', 'node_modules', '.git', '.svn', '.hg',
-      'dist', 'build', 'out', '.next', '.nuxt',
-      'venv', '.venv', 'env', '.env',
-      'coverage', '.idea', '.vscode', 'tmp', 'temp', 'logs',
-      '.cache', '.parcel-cache', '.turbo', '.output',
-      'target', '.cargo', 'zig-cache', 'zig-out',
-      'bower_components', 'jspm_packages',
-      '__MACOSX',
-    ]);
-
     // File patterns to skip in structure output
     const SKIP_STRUCTURE_PATTERNS = [
       /\.bak(-\d+)?$/,          // .bak, .bak-20250911-025837

@@ -3,6 +3,9 @@
  * Generates .faf files with instant AI onboarding structure
  */
 
+import YAML from 'yaml';
+import { validateSchema } from '../schema/faf-schema';
+
 // Helper function to restore markdown formatting from escaped YAML
 export function unescapeFromYaml(value: string): string {
   if (!value) {return value;}
@@ -45,7 +48,7 @@ function getConfidenceLevel(percentage: number): string {
 // Helper function to safely escape YAML values
 // HONEST SCORING: Returns null for empty values - 0% is a valid score!
 export function escapeForYaml(value: string | undefined): string | null {
-  if (!value) {return null;}
+  if (value === undefined || value === null) {return null;}
 
   // Clean up markdown-style lists and formatting
   const cleaned = value
@@ -160,7 +163,9 @@ function generateProjectTags(projectData: any) {
   }
   
   // License/sharing detection (simplified for now)
-  smartTags.push('open-source'); // Default to open-source for community
+  if (projectData.license && !['proprietary', 'unlicensed'].includes(projectData.license.toLowerCase())) {
+    smartTags.push('open-source');
+  }
   
   return {
     auto_generated: Array.from(autoTags).slice(0, 21),
@@ -172,42 +177,16 @@ function generateProjectTags(projectData: any) {
 /**
  * Convert JavaScript object to YAML format
  */
-function objectToYaml(obj: Record<string, any>, indent = 0): string {
-  let yaml = '';
-  const spacing = '  '.repeat(indent);
-  
-  for (const [key, value] of Object.entries(obj)) {
-    if (value === null || value === undefined) {continue;}
-    
-    if (typeof value === 'object' && !Array.isArray(value)) {
-      yaml += `${spacing}${key}:\n`;
-      yaml += objectToYaml(value, indent + 1);
-    } else if (Array.isArray(value)) {
-      yaml += `${spacing}${key}:\n`;
-      for (const item of value) {
-        if (typeof item === 'object' && item !== null) {
-          // Handle objects in arrays (e.g. structure files)
-          const entries = Object.entries(item);
-          if (entries.length > 0) {
-            yaml += `${spacing}  - {${entries.map(([k, v]) => `${k}: ${typeof v === 'string' ? `"${v}"` : v}`).join(', ')}}\n`;
-          }
-        } else {
-          // Also escape array items if they're strings
-          const escapedItem = typeof item === 'string' ? escapeForYaml(item) : item;
-          yaml += `${spacing}  - ${escapedItem}\n`;
-        }
-      }
-    } else {
-      // ALWAYS use escapeForYaml for strings to remove markdown and special chars
-      let escapedValue = value;
-      if (typeof value === 'string') {
-        escapedValue = escapeForYaml(value);
-      }
-      yaml += `${spacing}${key}: ${escapedValue}\n`;
-    }
+export function objectToYaml(obj: Record<string, any>, indent: number = 0): string {
+  const yamlContent = YAML.stringify(obj, { indent: 2, lineWidth: 0 });
+  if (indent <= 0) {
+    return yamlContent;
   }
-  
-  return yaml;
+  const spacing = '  '.repeat(indent);
+  return yamlContent
+    .split('\n')
+    .map(line => (line.length > 0 ? `${spacing}${line}` : line))
+    .join('\n');
 }
 
 // HONEST SCORING: All fields optional - 0% is a valid score!
@@ -228,6 +207,7 @@ export function generateFafContent(projectData: {
   buildTool?: string;
   packageManager?: string;
   cicd?: string;
+  license?: string;
   fafScore: number;
   slotBasedPercentage: number;
   projectType?: string;  // Project type for compiler slot-filling patterns
@@ -477,6 +457,17 @@ export function generateFafContent(projectData: {
   const cleanedContent = yamlContent
     .replace(/what_building: !CI/g, 'what_building: null')
     .replace(/goal: !CI/g, 'goal: null');
+
+  // Validate generated YAML against schema (warn only)
+  try {
+    const parsed = YAML.parse(cleanedContent);
+    const validation = validateSchema(parsed);
+    if (!validation.valid) {
+      console.warn('Generated YAML has schema issues:', validation.errors);
+    }
+  } catch (parseError) {
+    console.error('Generated YAML is not valid YAML:', parseError);
+  }
 
   return cleanedContent;
 }

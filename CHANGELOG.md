@@ -5,6 +5,33 @@ All notable changes to faf-cli will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] - 2026-02-XX — Quality & Correctness
+
+### Fixed
+- Import TYPE_DEFINITIONS from compiler instead of maintaining parallel copy
+- Replace custom YAML serializer with `yaml` package for correct output
+- Add 10-second HTTP timeout to all AI API calls
+- Add symlink protection and 50k file limit to directory walker
+- Rebalance scoring: slots=80% weight, bonuses=20% max
+- Fix .min.js/.min.css detection (path.extname returns .js not .min.js)
+- Fix .h file attribution to C++ when .cpp files exist in project
+- Fix hardcoded README.md path to use scanner's detected readme
+- Fix unconditional `open-source` tag for proprietary projects
+- Separate system/user roles in AI prompt to prevent injection
+- Prevent update banners/headers in structured JSON output contexts
+- Allow configurable welcome config path and ignore write failures
+
+### Added
+- YAML schema validation on generated output (warns on issues)
+- Tests for local-project-scanner, type-inference, ai-readme-analyzer
+- ContextSlots type for type-safe slot access
+- Symlink and depth guards in walkDirectory
+
+### Removed
+- Dead `extractReadmeContext` function
+- Unused `_confidence` and `_stack` computations
+- Duplicate SKIP_DIRS definitions (consolidated to shared base)
+
 ## [4.2.1] - 2026-02-08 — Scoring Fairness: Tool Type + Package Manager + Clean Structure
 
 ### Summary

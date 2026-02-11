@@ -61,6 +61,7 @@ import { findFafFile } from './utils/file-utils';
 import { getTrustCache } from './utils/trust-cache';
 import { parse as parseYAML, stringify as stringifyYAML } from './fix-once/yaml';
 import { showV240Announcement } from './utils/announcements';
+import { detectExecutionContext, shouldReturnStructuredQuestions } from './engines/execution-context';
 
 const version = require('../package.json').version;
 
@@ -95,6 +96,10 @@ function showHeaderIfAppropriate(commandName?: string) {
   const opts = program.opts();
   if (opts.quiet) {
     return; // Skip header in quiet mode
+  }
+  const ctx = detectExecutionContext();
+  if (shouldReturnStructuredQuestions(ctx)) {
+    return; // Skip header in structured output contexts
   }
 
   const showHeaderCommands = ['help', 'clear', 'enhance', 'analyze', 'chat', 'formats', 'version'];
@@ -1715,13 +1720,18 @@ if (!commandUsed) {
     const isHelp = commandUsed === '--help' || commandUsed === '-h' || commandUsed === 'help';
     showHeaderIfAppropriate(isHelp ? 'help' : commandUsed);
 
-    // Check for updates (non-blocking, respects quiet mode)
-    checkForUpdates({ quiet: options.quiet }).catch(() => {
-      // Silent fail - update check is not critical
-    });
+    const executionContext = detectExecutionContext();
+    const skipAnnouncements = shouldReturnStructuredQuestions(executionContext);
 
-    // Show v2.4.0 announcement to existing users (one time only)
-    showV240Announcement();
+    if (!skipAnnouncements) {
+      // Check for updates (non-blocking, respects quiet mode)
+      checkForUpdates({ quiet: options.quiet }).catch(() => {
+        // Silent fail - update check is not critical
+      });
+
+      // Show v2.4.0 announcement to existing users (one time only)
+      showV240Announcement();
+    }
 
     // Apply color accessibility settings after parsing
     if (options.noColor || process.env.NO_COLOR) {

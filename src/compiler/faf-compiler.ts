@@ -44,7 +44,7 @@ const ALL_SLOTS = {
  * Each type specifies which slot categories count toward scoring.
  * slot_ignore in .faf can override these for edge cases.
  */
-const TYPE_DEFINITIONS: Record<string, {
+export const TYPE_DEFINITIONS: Record<string, {
   description: string;
   categories: ('project' | 'frontend' | 'backend' | 'universal' | 'human')[];
   aliases?: string[];
@@ -56,6 +56,10 @@ const TYPE_DEFINITIONS: Record<string, {
     description: 'Command-line interface tool',
     categories: ['project', 'human'],
     aliases: ['cli-tool', 'command-line', 'cli-ts', 'cli-js']
+  },
+  'tool': {
+    description: 'Simple script/tool project',
+    categories: ['project', 'human']
   },
   'cli-tool': {
     description: 'Command-line interface tool',

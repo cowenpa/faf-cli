@@ -5,7 +5,7 @@
 
 import { chalk } from "../fix-once/colors";
 import { promises as fs } from "fs";
-import { parse as parseYAML } from '../fix-once/yaml';
+import { parse as parseYAML, stringify as stringifyYAML } from '../fix-once/yaml';
 import { FafCompiler } from "../compiler/faf-compiler";
 import { findFafFile } from "../utils/file-utils";
 import { getScoreColor, getScoreEmoji } from "../utils/color-utils";
@@ -34,7 +34,16 @@ export async function showFafScoreCard(directory?: string, options: ShowOptions 
     // Calculate score
     const compiler = new FafCompiler();
     const scoreResult = await compiler.compile(fafPath);
-    const percentage = Math.round(scoreResult.score || 0);
+    const compilerScore = Math.round(scoreResult.score || 0);
+    const slotBased = typeof fafData?.scores === 'object' && typeof fafData.scores?.slot_based_percentage === 'number'
+      ? Math.round(fafData.scores.slot_based_percentage)
+      : null;
+
+    // Keep persisted score aligned with the live compiler score to avoid stale metadata.
+    if (typeof fafData?.scores === 'object' && fafData.scores?.faf_score !== compilerScore) {
+      fafData.scores.faf_score = compilerScore;
+      await fs.writeFile(fafPath, stringifyYAML(fafData), 'utf-8');
+    }
 
     // 🍫🍊 CHOCOLATE ORANGE - NO WRAPPERS!
     // Clean markdown output for direct display
@@ -43,11 +52,13 @@ export async function showFafScoreCard(directory?: string, options: ShowOptions 
       // Raw markdown output (for piping, etc.)
       const output = `# 🏎️  FAF Stats
 
-## **Project Score: ${percentage}/100**
+## **Score: ${compilerScore}/100**
+This is your live quality score.
+${slotBased !== null ? `\n## **Coverage: ${slotBased}%**\nThis is how many key fields are filled.` : ''}
 
-${percentage >= 99 ? '🏁 **CHAMPIONSHIP STATUS ACHIEVED!**' :
-  percentage >= 80 ? '✨ **Excellent AI Context!**' :
-  percentage >= 60 ? '👍 **Good Foundation**' :
+${compilerScore >= 99 ? '🏁 **CHAMPIONSHIP STATUS ACHIEVED!**' :
+  compilerScore >= 80 ? '✨ **Excellent AI Context!**' :
+  compilerScore >= 60 ? '👍 **Good Foundation**' :
   '⚠️  **Needs Enhancement**'}
 
 ### Project Details
@@ -70,21 +81,26 @@ Use \`faf score --details\` for complete breakdown
       console.log(output);
     } else {
       // Formatted console output
-      const scoreColor = getScoreColor(percentage);
-      const scoreEmoji = getScoreEmoji(percentage);
+      const scoreColor = getScoreColor(compilerScore);
+      const scoreEmoji = getScoreEmoji(compilerScore);
 
       console.log(chalk.bold.blue("\n🏎️  FAF Stats"));
       console.log(chalk.bold.blue("=============\n"));
 
       // Score display
-      console.log(scoreColor(chalk.bold(`${scoreEmoji} Project Score: ${percentage}/100`)));
+      console.log(scoreColor(chalk.bold(`${scoreEmoji} Score: ${compilerScore}/100`)));
+      console.log(chalk.gray('This is your live quality score.'));
+      if (slotBased !== null) {
+        console.log(chalk.gray(`Coverage: ${slotBased}%`));
+        console.log(chalk.gray('This is how many key fields are filled.'));
+      }
 
       // Status message
-      if (percentage >= 99) {
+      if (compilerScore >= 99) {
         console.log(chalk.green.bold("🏁 CHAMPIONSHIP STATUS ACHIEVED!"));
-      } else if (percentage >= 80) {
+      } else if (compilerScore >= 80) {
         console.log(chalk.green("✨ Excellent AI Context!"));
-      } else if (percentage >= 60) {
+      } else if (compilerScore >= 60) {
         console.log(chalk.yellow("👍 Good Foundation"));
       } else {
         console.log(chalk.red("⚠️  Needs Enhancement"));

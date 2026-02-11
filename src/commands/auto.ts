@@ -163,12 +163,18 @@ export async function autoCommand(directory?: string, options: AutoOptions = {})
 
     // Get CURRENT score (before auto runs)
     let currentScore = 0;
+    let currentCoverage: number | null = null;
 
     if (fafPath) {
       try {
         const compiler = new FafCompiler();
         const scoreResult = await compiler.compile(fafPath);
         currentScore = Math.round(scoreResult.score || 0);
+        const beforeContent = await fs.readFile(fafPath, 'utf-8');
+        const beforeData = yamlUtils.parse(beforeContent);
+        if (typeof beforeData?.scores?.slot_based_percentage === 'number') {
+          currentCoverage = Math.round(beforeData.scores.slot_based_percentage);
+        }
       } catch {
         // Ignore score errors, will show 0%
       }
@@ -335,11 +341,17 @@ export async function autoCommand(directory?: string, options: AutoOptions = {})
 
     // Calculate NEW score (after auto ran)
     let newScore = 0;
+    let newCoverage: number | null = null;
     if (fafPath) {
       try {
         const compiler = new FafCompiler();
         const scoreResult = await compiler.compile(fafPath);
         newScore = Math.round(scoreResult.score || 0);
+        const afterContent = await fs.readFile(fafPath, 'utf-8');
+        const afterData = yamlUtils.parse(afterContent);
+        if (typeof afterData?.scores?.slot_based_percentage === 'number') {
+          newCoverage = Math.round(afterData.scores.slot_based_percentage);
+        }
       } catch {
         newScore = currentScore; // fallback to current if error
       }
@@ -433,7 +445,13 @@ export async function autoCommand(directory?: string, options: AutoOptions = {})
 
     console.log(chalk.bold.green("\n🏁 FAF AUTO COMPLETE"));
     if (fafPath) {
-      console.log(chalk.white(`   Before: ${currentScore}% | After: ${newScore}% ${deltaDisplay}`));
+      console.log(chalk.white(`   Score: ${currentScore}% -> ${newScore}% ${deltaDisplay}`));
+      if (newCoverage !== null || currentCoverage !== null) {
+        const beforeCoverage = currentCoverage !== null ? `${currentCoverage}%` : 'N/A';
+        const afterCoverage = newCoverage !== null ? `${newCoverage}%` : 'N/A';
+        console.log(chalk.white(`   Coverage: ${beforeCoverage} -> ${afterCoverage}`));
+        console.log(chalk.gray('   Coverage = how many key fields are filled.'));
+      }
     }
     console.log(chalk.gray("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"));
 

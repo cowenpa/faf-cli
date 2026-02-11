@@ -5,18 +5,13 @@ ai_score: 74%
 ai_confidence: GOOD
 ai_value: 30_seconds_replaces_20_minutes_of_questions
 ai_tldr:
-  project: 'Detects: .claude/agents/, .claude/commands/, CLAUDE.md, .mcp.json -
-    "Anthropic-Approved codebase that powers claude-faf-mcp • Persistent project
-    context, on-demand • Format-driven CLI • Open Source Universal Standard •
-    MIT License"'
+  project: 'Detects: .claude/agents/, .claude/commands/, CLAUDE.md, .mcp.json - "Anthropic-Approved codebase that powers claude-faf-mcp • Persistent project context, on-demand • Format-driven CLI • Open Source Universal Standard • MIT License"'
   stack: CLI/TypeScript/TypeScript (tsc)/npm registry/Node.js
   quality_bar: ZERO_ERRORS_F1_STANDARDS
   current_focus: Production deployment preparation
   your_role: Build features with perfect context
 instant_context:
-  what_building: Anthropic-Approved codebase that powers claude-faf-mcp •
-    Persistent project context, on-demand • Format-driven CLI • Open Source
-    Universal Standard • MIT License
+  what_building: Anthropic-Approved codebase that powers claude-faf-mcp • Persistent project context, on-demand • Format-driven CLI • Open Source Universal Standard • MIT License
   tech_stack: CLI/TypeScript/TypeScript (tsc)/npm registry/Node.js
   main_language: TypeScript
   deployment: npm registry
@@ -31,9 +26,7 @@ context_quality:
     - Database
 project:
   name: faf-cli
-  goal: Anthropic-Approved codebase that powers claude-faf-mcp • Persistent
-    project context, on-demand • Format-driven CLI • Open Source Universal
-    Standard • MIT License
+  goal: Anthropic-Approved codebase that powers claude-faf-mcp • Persistent project context, on-demand • Format-driven CLI • Open Source Universal Standard • MIT License
   main_language: TypeScript
   type: cli-ts
   mission: 🚀 Make Your AI Happy! 🧡 Trust-Driven 🤖
@@ -147,3 +140,6 @@ stats:
   best_auto_time: 0.4
   last_auto_time: 0.4
   times_run: 1
+metadata:
+  last_claude_sync: 2026-02-10T00:01:41.887Z
+  bi_sync: active

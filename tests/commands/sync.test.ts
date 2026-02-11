@@ -107,4 +107,39 @@ project:
     // The sync function should have been called
     expect(mockLog).toHaveBeenCalled();
   });
+
+  it('should not pull package metadata from parent directories', async () => {
+    const parentDir = path.join(testDir, 'parent');
+    const childDir = path.join(parentDir, 'child-project');
+    await fs.mkdir(childDir, { recursive: true });
+
+    await fs.writeFile(
+      path.join(parentDir, 'package.json'),
+      JSON.stringify({ name: 'parent-package', description: 'parent description' }, null, 2)
+    );
+
+    const fafPath = path.join(childDir, 'project.faf');
+    await fs.writeFile(
+      fafPath,
+      `faf_version: 2.5.0
+project:
+  name: child-project
+  goal: child goal
+  main_language: Python
+scores:
+  slot_based_percentage: 50
+  faf_score: 50
+  total_slots: 10
+`,
+      'utf-8'
+    );
+
+    await syncFafFile(fafPath, { auto: true, dryRun: false });
+
+    const updated = await fs.readFile(fafPath, 'utf-8');
+    expect(updated).toContain('name: child-project');
+    expect(updated).toContain('goal: child goal');
+    expect(updated).not.toContain('parent-package');
+    expect(updated).not.toContain('parent description');
+  });
 });
